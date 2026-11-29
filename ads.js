@@ -237,8 +237,8 @@
     const inc = firebase.firestore.FieldValue.increment;
     const d = {};
     if(o.adsWatched) d.adsWatched = inc(o.adsWatched);
-    if(o.view){ d.views = {[o.view]: 1}; }
-    if(o.ep){ d.eps = {[o.ep[0]]: {[o.ep[1]]: 1}}; }  // एक ईमेल = एक कंटेंट पर सिर्फ़ 1 व्यू
+    if(o.view){ d.views = {[o.view]: 1}; d.seenAt = {[o.view]: Date.now()}; }  // एक ईमेल = एक कंटेंट पर सिर्फ़ 1 व्यू
+    if(o.ep){ d.eps = {[o.ep[0]]: {[o.ep[1]]: 1}}; d.seenAt = {[o.ep[0]]: Date.now()}; }
     cloud.db.collection('users').doc(user.uid).set(d, {merge: true}).catch(() => {});
   }
   const seenV = new Set(), seenE = new Set();
@@ -351,7 +351,65 @@
     document.getElementById('del_open').onclick = deleteConfirm;
   };
 
+  /* ---------- मेरी लाइब्रेरी: देखे हुए + पसंद ---------- */
+  function continueWatching(c, doneEps){
+    closeModal();
+    const n = epCount(c);
+    if(!n) return play(c);
+    const last = doneEps.length ? Math.max(...doneEps) : 0;
+    if(last >= n) return epList(c);
+    startEpisode(c, last + 1);
+  }
+
+  async function libraryModal(){
+    if(!(cloud.ready && user && user.uid)) return toast('पहले साइन इन करें');
+    openModal('<h3>📚 मेरी लाइब्रेरी</h3><p class="muted">लोड हो रहा है...</p>');
+    let d = {};
+    try{ d = (await cloud.db.collection('users').doc(user.uid).get()).data() || {}; }
+    catch(e){ closeModal(); return toast('लाइब्रेरी नहीं खुल पाई'); }
+    const all = [...DATA, ...MICRO];
+    const find = id => all.find(x => String(x.id) === String(id));
+    const views = d.views || {}, eps = d.eps || {}, seen = d.seenAt || {};
+    const watched = Object.keys(views).filter(id => Number(views[id]) > 0 && find(id)).sort((a, b) => (seen[b] || 0) - (seen[a] || 0));
+    const favList = (typeof favs !== 'undefined' ? favs : []).map(find).filter(Boolean);
+    const rowW = id => {
+      const c = find(id), done = Object.keys(eps[id] || {}).map(Number), n = epCount(c);
+      const sub = n ? (done.length + ' / ' + n + ' एपिसोड देखे') : 'देखा हुआ';
+      const lbl = n ? (done.length && done.length < n ? '▶ जारी रखें' : '▶ खोलें') : '▶ फिर देखें';
+      return `<div class="plan" style="margin-top:10px;padding:14px"><b>${esc(c.title)}</b><div class="muted" style="font-size:14px">${sub}</div>
+        <button class="btn light sm" style="margin-top:10px" data-lib="cont" data-id="${c.id}">${lbl}</button></div>`;
+    };
+    const rowF = c => `<div class="plan" style="margin-top:10px;padding:14px"><b>${esc(c.title)}</b>
+        <button class="btn ghost sm" style="margin-top:10px" data-lib="open" data-id="${c.id}">▶ खोलें</button></div>`;
+    openModal(`<h3>📚 मेरी लाइब्रेरी</h3>
+      <h4 style="margin-top:14px;color:var(--gold2)">देखे हुए (${watched.length})</h4>
+      ${watched.length ? watched.map(rowW).join('') : '<p class="muted" style="margin-top:8px">अभी कुछ नहीं देखा। कोई भी कंटेंट देखते ही यहाँ दिखेगा।</p>'}
+      <h4 style="margin-top:20px;color:var(--gold2)">♥ पसंद की सूची (${favList.length})</h4>
+      ${favList.length ? favList.map(rowF).join('') : '<p class="muted" style="margin-top:8px">किसी कार्ड का ♡ दबाने पर यहाँ जुड़ जाएगा।</p>'}`);
+    document.querySelectorAll('#modal [data-lib]').forEach(b => {
+      b.onclick = () => {
+        const c = find(b.dataset.id);
+        if(!c) return;
+        if(b.dataset.lib === 'cont') continueWatching(c, Object.keys(eps[c.id] || {}).map(Number));
+        else{ closeModal(); open(c.id); }
+      };
+    });
+  }
+
+  /* होम पर "मेरी लाइब्रेरी" बटन (साइन इन होने पर) */
+  const fl = document.querySelector('.filters');
+  if(fl){
+    const lb = document.createElement('button');
+    lb.className = 'chip'; lb.id = 'lib_chip'; lb.hidden = true; lb.textContent = '📚 मेरी लाइब्रेरी';
+    lb.onclick = libraryModal;
+    fl.appendChild(lb);
+    const syncLib = () => { lb.hidden = !(cloud.ready && user && user.uid); };
+    if(cloud.ready) cloud.auth.onAuthStateChanged(() => setTimeout(syncLib, 300));
+    setTimeout(syncLib, 800);
+  }
+
   const sb = document.getElementById('signBtn');
+
   if(sb) sb.onclick = () => {
     if(isAdm()){ dashboard(); }
     else{ signInModal(); if(user) addDelBtn(); }
