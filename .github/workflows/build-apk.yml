@@ -31,7 +31,7 @@ jobs:
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-firebase/authentication@6 @capacitor-community/admob@6 firebase@10
           cat > capacitor.config.json <<'EOT'
           {
-            "appId": "com.myott.app",
+            "appId": "com.screenbox.app",
             "appName": "ScreenBox",
             "webDir": "www",
             "backgroundColor": "#220509",
