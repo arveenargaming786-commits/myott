@@ -97,6 +97,19 @@ jobs:
           done
           sed -i 's/#FFFFFF/#7A0C1E/' $RES/values/ic_launcher_background.xml
 
+      - name: Splash screen
+        continue-on-error: true
+        run: |
+          RES=android/app/src/main/res
+          for f in $(find $RES -name 'splash.png'); do
+            size=$(identify -format '%wx%h' "$f")
+            w=${size%x*}; h=${size#*x}
+            m=$(( w < h ? w : h ))
+            icon=$(( m * 40 / 100 ))
+            convert -size ${w}x${h} xc:'#220509' \( icon-512.png -resize ${icon}x${icon} \) -gravity center -composite "$f"
+          done
+          sed -i 's|<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">|&\n        <item name="windowSplashScreenBackground">#220509</item>|' $RES/values/styles.xml
+
       - name: Build APK
         run: |
           npx cap sync android
