@@ -41,6 +41,43 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:863295279950:android:64c4526f379f2b24cac41f",
+        "android_client_info": {
+          "package_name": "com.screenbox.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "863295279950-391h7c18hrflu6kcgbpiflgijr831qes.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.screenbox.app",
+            "certificate_hash": "72762970983044f9ab24f95d1b811845dec1fd5e"
+          }
+        },
+        {
+          "client_id": "863295279950-rm7vdr1s05vhsm51tubdjpldh3i1rnlj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCnqZR96fH1dew_4V107oLet-qFuB4IL1o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "863295279950-rm7vdr1s05vhsm51tubdjpldh3i1rnlj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"
