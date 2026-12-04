@@ -154,6 +154,70 @@
   const typeName = {movie: 'फिल्म', series: 'सीरीज़', micro: 'माइक्रो-ड्रामा'};
   const accName = {free: 'मुफ़्त', ads: 'विज्ञापन', vip: 'VIP', ppv: 'PPV'};
 
+  /* अपलोड की हुई फ़ाइलें वापस फ़ोन में सहेजना (बैकअप) */
+  function downloadList(it){
+    if(!it) return;
+    const dlUrl = u => /\/upload\//.test(u) ? u.replace('/upload/', '/upload/fl_attachment/') : u;
+    const list = [];
+    if(it.img) list.push(['पोस्टर फ़ोटो', it.img]);
+    if(it.video) list.push(['वीडियो', it.video]);
+    (it.episodes || []).forEach((u, i) => { if(u) list.push(['एपिसोड ' + (i + 1), u]); });
+    const rows = list.map(([lbl, u], i) => `
+      <div class="plan" style="margin-top:10px;padding:14px">
+        <b>${esc(lbl)}</b>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <a class="btn light sm" style="max-width:none;text-decoration:none" href="${esc(dlUrl(u))}" target="_blank" rel="noopener">⬇ डाउनलोड</a>
+          <button class="btn ghost sm" style="max-width:none" data-adm="cp" data-i="${i}">📋 लिंक कॉपी</button>
+        </div>
+      </div>`).join('');
+    openModal(`<h3>${esc(it.title)}</h3>
+      <p class="muted">डाउनलोड दबाने पर फ़ाइल फ़ोन के ब्राउज़र में खुलेगी और Downloads में सहेजी जाएगी। (हर डाउनलोड आपके Cloudinary के मुफ़्त डेटा से कटता है।)</p>
+      ${rows || '<p class="muted" style="margin-top:12px">इस कंटेंट में अभी कोई फ़ाइल नहीं है।</p>'}
+      <button class="btn ghost wide" style="margin-top:14px" data-adm="back">← वापस</button>`);
+    bind({
+      back: adminHome,
+      cp: async d => {
+        const u = list[Number(d.i)][1];
+        try{ await navigator.clipboard.writeText(u); toast('लिंक कॉपी हो गया'); }
+        catch(e){ window.prompt('इस लिंक को कॉपी करें', u); }
+      }
+    });
+  }
+
+  /* पूरे कंटेंट का बैकअप: सारी फ़ाइलें एक जगह */
+  function backupAll(){
+    const dlUrl = u => /\/upload\//.test(u) ? u.replace('/upload/', '/upload/fl_attachment/') : u;
+    const files = [];
+    items.slice().sort((a, b) => a.id - b.id).forEach(it => {
+      if(it.img) files.push({t: it.title, l: 'पोस्टर', u: it.img});
+      if(it.video) files.push({t: it.title, l: 'वीडियो', u: it.video});
+      (it.episodes || []).forEach((u, i) => { if(u) files.push({t: it.title, l: 'एपिसोड ' + (i + 1), u}); });
+    });
+    const rows = files.map(f => `
+      <div class="plan" style="margin-top:8px;padding:12px;display:flex;align-items:center;gap:10px;justify-content:space-between">
+        <div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.t)}</b><span class="muted" style="font-size:14px">${esc(f.l)}</span></div>
+        <a class="btn light sm" style="max-width:none;text-decoration:none;flex:none" href="${esc(dlUrl(f.u))}" target="_blank" rel="noopener">⬇</a>
+      </div>`).join('');
+    openModal(`<h3>💾 सबका बैकअप</h3>
+      <p class="muted">कुल ${files.length} फ़ाइलें। हर ⬇ दबाने पर वह फ़ाइल ब्राउज़र में खुलकर Downloads में सहेजी जाएगी। (हर डाउनलोड आपके Cloudinary के मुफ़्त डेटा से कटता है।)</p>
+      <button class="btn red wide" style="margin-top:12px" data-adm="cpall">📋 सारे लिंक कॉपी करें</button>
+      <button class="btn ghost wide" style="margin-top:10px" data-adm="cpcat">🧾 कैटलॉग की जानकारी कॉपी करें</button>
+      ${rows || '<p class="muted" style="margin-top:12px">अभी कोई फ़ाइल नहीं है।</p>'}
+      <button class="btn ghost wide" style="margin-top:14px" data-adm="back">← वापस</button>`);
+    const copy = async (text, ok) => {
+      try{ await navigator.clipboard.writeText(text); toast(ok); }
+      catch(e){ window.prompt('इसे कॉपी करें', text); }
+    };
+    bind({
+      back: adminHome,
+      cpall: () => copy(files.map(f => f.t + ' - ' + f.l + ': ' + f.u).join('\n'), 'सारे लिंक कॉपी हो गए'),
+      cpcat: () => copy(JSON.stringify(items.map(it => ({
+        id: it.id, type: it.type, title: it.title, access: it.access, price: it.price, badge: it.badge,
+        meta: it.meta, age: it.age, img: it.img, video: it.video, episodes: it.episodes || [], featured: !!it.featured
+      })), null, 2), 'कैटलॉग की जानकारी कॉपी हो गई')
+    });
+  }
+
   function adminHome(){
     const rows = items.slice().sort((a, b) => a.id - b.id).map(it => `
       <div class="plan" style="margin-top:10px;padding:14px">
@@ -161,19 +225,23 @@
         <div class="muted" style="font-size:14px">${typeName[it.type] || ''} • ${accName[it.access] || ''}${it.featured ? ' • ★ मुख्य' : ''}</div>
         <div style="display:flex;gap:8px;margin-top:10px">
           <button class="btn ghost sm" data-adm="edit" data-id="${esc(it.docId)}">✏️ बदलें</button>
+          <button class="btn ghost sm" data-adm="dl" data-id="${esc(it.docId)}">⬇ डाउनलोड</button>
           <button class="btn ghost sm" data-adm="del" data-id="${esc(it.docId)}">🗑 हटाएँ</button>
         </div>
       </div>`).join('');
     openModal(`<p class="eyebrow gold">ADMIN</p><h3>एडमिन पैनल</h3>
       <button class="btn red wide" style="margin-top:14px" data-adm="new">➕ नया कंटेंट जोड़ें</button>
       <button class="btn ghost wide" style="margin-top:10px" data-adm="members">👥 सदस्य</button>
+      <button class="btn ghost wide" style="margin-top:10px" data-adm="backup">💾 सबका बैकअप</button>
       ${items.length ? '' : '<p class="muted" style="margin-top:14px">कैटलॉग खाली है, अभी डेमो कंटेंट दिख रहा है।</p><button class="btn light wide" style="margin-top:10px" data-adm="seed">डेमो कंटेंट कैटलॉग में डालें</button>'}
       ${rows}`);
     bind({
       new: () => adminForm(),
       members: members,
+      backup: backupAll,
       seed: seed,
       edit: d => adminForm(items.find(x => x.docId === d.id)),
+      dl: d => downloadList(items.find(x => x.docId === d.id)),
       del: async d => {
         if(!window.confirm('यह कंटेंट हटाएँ?')) return;
         try{ await col().doc(d.id).delete(); await loadCatalog(); toast('हट गया'); adminHome(); }
