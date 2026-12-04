@@ -14,34 +14,83 @@
   const errMsg = e => (e && e.code === 'permission-denied') ? 'अनुमति नहीं मिली: Firestore नियम अपडेट करें' : 'गड़बड़ी: ' + String((e && (e.code || e.message)) || '').slice(0, 50);
 
   /* Cloudinary पर अपलोड: पहले Render सर्वर से (सिर्फ़ एडमिन को) हस्ताक्षर, फिर फ़ाइल सीधे Cloudinary पर */
-  async function uploadToCloud(file, st){
-    const u = cloud.auth.currentUser;
-    if(!u) throw new Error('पहले लॉगिन करें');
-    st.textContent = 'सर्वर से अनुमति ले रहे हैं... (सोया हो तो 1 मिनट तक लग सकता है)';
-    const token = await u.getIdToken();
-    const r = await fetch(SERVER + '/sign', {method: 'POST', headers: {Authorization: 'Bearer ' + token}});
-    if(!r.ok) throw new Error(r.status === 403 ? 'यह खाता एडमिन नहीं है' : 'सर्वर से अनुमति नहीं मिली');
-    const s = await r.json();
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('api_key', s.api_key);
-    fd.append('timestamp', s.timestamp);
-    fd.append('signature', s.signature);
-    fd.append('folder', s.folder);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const mb = n => (n / 1048576).toFixed(1);
+  const mmss = sec => { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ' मिनट ' + (sec % 60) + ' सेकंड'; };
+  const warmUp = () => { try{ fetch(SERVER + '/', {mode: 'no-cors'}).catch(() => {}); }catch(e){} };
+
+  async function getSign(st){
+    let lastErr;
+    for(let i = 1; i <= 4; i++){
+      try{
+        const u = cloud.auth.currentUser;
+        if(!u) throw new Error('पहले लॉगिन करें');
+        const token = await u.getIdToken();
+        const ac = new AbortController();
+        const to = setTimeout(() => ac.abort(), 70000);
+        let r;
+        try{ r = await fetch(SERVER + '/sign', {method: 'POST', headers: {Authorization: 'Bearer ' + token}, signal: ac.signal}); }
+        finally{ clearTimeout(to); }
+        if(r.status === 403) throw Object.assign(new Error('यह खाता एडमिन नहीं है'), {fatal: true});
+        if(!r.ok) throw new Error('सर्वर से अनुमति नहीं मिली');
+        return await r.json();
+      }catch(e){
+        if(e.fatal || e.message === 'पहले लॉगिन करें') throw e;
+        lastErr = e;
+        st.textContent = 'नेटवर्क कमज़ोर है, दोबारा कोशिश (' + i + '/4)...';
+        await wait(2500);
+      }
+    }
+    throw new Error('इंटरनेट/सर्वर से जुड़ नहीं पाए। नेट देखकर दोबारा कोशिश करें।');
+  }
+
+  function sendOnce(file, s, st, tryNo){
     return new Promise((resolve, reject) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('api_key', s.api_key);
+      fd.append('timestamp', s.timestamp);
+      fd.append('signature', s.signature);
+      fd.append('folder', s.folder);
       const x = new XMLHttpRequest();
+      const t0 = Date.now();
       x.open('POST', 'https://api.cloudinary.com/v1_1/' + s.cloud_name + '/auto/upload');
-      x.upload.onprogress = e => { if(e.lengthComputable) st.textContent = 'अपलोड हो रहा है: ' + Math.round(e.loaded / e.total * 100) + '%'; };
+      x.upload.onprogress = e => {
+        if(!e.lengthComputable) return;
+        const sec = (Date.now() - t0) / 1000, speed = e.loaded / Math.max(sec, 0.5);
+        const left = (e.total - e.loaded) / Math.max(speed, 1);
+        st.textContent = 'अपलोड हो रहा है: ' + Math.round(e.loaded / e.total * 100) + '% (' + mb(e.loaded) + ' / ' + mb(e.total) + ' MB) • '
+          + (speed / 1024).toFixed(0) + ' KB/s • बचा: ' + mmss(left) + (tryNo > 1 ? ' • कोशिश ' + tryNo : '') + ' — स्क्रीन चालू रखें';
+      };
       x.onload = () => {
         try{
           const j = JSON.parse(x.responseText);
           if(x.status >= 200 && x.status < 300 && j.secure_url) resolve(j.secure_url);
-          else reject(new Error((j.error && j.error.message) || 'अपलोड नहीं हुआ'));
+          else reject(Object.assign(new Error((j.error && j.error.message) || 'अपलोड नहीं हुआ'), {fatal: true}));
         }catch(e){ reject(new Error('अपलोड नहीं हुआ')); }
       };
       x.onerror = () => reject(new Error('नेटवर्क में गड़बड़ी'));
+      x.ontimeout = () => reject(new Error('नेटवर्क में गड़बड़ी'));
       x.send(fd);
     });
+  }
+
+  async function uploadToCloud(file, st){
+    if(!cloud.auth.currentUser) throw new Error('पहले लॉगिन करें');
+    st.textContent = 'सर्वर से अनुमति ले रहे हैं... (सोया हो तो 1 मिनट तक लग सकता है)';
+    warmUp();
+    const s = await getSign(st);
+    let lastErr;
+    for(let n = 1; n <= 3; n++){
+      try{ return await sendOnce(file, s, st, n); }
+      catch(e){
+        if(e.fatal) throw e;
+        lastErr = e;
+        st.textContent = 'नेट टूट गया, फिर से भेज रहे हैं (' + n + '/3)...';
+        await wait(3000);
+      }
+    }
+    throw new Error('अपलोड बीच में रुक गया। बेहतर नेट/Wi-Fi पर या छोटी फ़ाइल से दोबारा कोशिश करें।');
   }
 
   function toItem(it){
